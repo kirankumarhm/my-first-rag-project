@@ -1,0 +1,12 @@
+target/
+!.mvn/wrapper/maven-wrapper.jar
+.env
+*.log
+data/
+chroma_db/
+chromadb-ui/
+src/main/resources/documents/Privacy_and_Security_for_LLM.pdf
+.idea/
+*.iml
+.vscode/
+.DS_Store

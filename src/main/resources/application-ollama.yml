@@ -1,0 +1,29 @@
+# Activate with: --spring.profiles.active=ollama (or chroma,ollama)
+# 100% local & free — no API key required. Pull models first:
+#   ollama pull llama3.2
+#   ollama pull nomic-embed-text
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+  ai:
+    model:
+      chat: ${AI_CHAT_PROVIDER:ollama}
+      embedding: ${AI_EMBEDDING_PROVIDER:ollama}
+    ollama:
+      base-url: ${AI_BASE_URL:${OLLAMA_BASE_URL:http://localhost:11434}}
+      chat:
+        options:
+          model: ${RAG_CHAT_MODEL:llama3.2}
+      embedding:
+        options:
+          model: ${RAG_EMBEDDING_MODEL:nomic-embed-text}
+
+rag:
+  llm:
+    chat-provider: ${AI_CHAT_PROVIDER:ollama}
+    embedding-provider: ${AI_EMBEDDING_PROVIDER:ollama}
+    chat-model: ${RAG_CHAT_MODEL:llama3.2}
+    embedding-model: ${RAG_EMBEDDING_MODEL:nomic-embed-text}

@@ -1,0 +1,28 @@
+# Activate with: --spring.profiles.active=openai (or chroma,openai)
+# Works with OpenAI AND any OpenAI-compatible API (Groq, DeepSeek, OpenRouter, Mistral, Together AI, vLLM, LM Studio)
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+  ai:
+    model:
+      chat: ${AI_CHAT_PROVIDER:openai}
+      embedding: ${AI_EMBEDDING_PROVIDER:openai}
+    openai:
+      api-key: ${AI_API_KEY:${OPENAI_API_KEY:}}
+      base-url: ${AI_BASE_URL:${OPENAI_BASE_URL:https://api.openai.com}}
+      chat:
+        options:
+          model: ${RAG_CHAT_MODEL:gpt-4o-mini}
+      embedding:
+        options:
+          model: ${RAG_EMBEDDING_MODEL:text-embedding-3-small}
+
+rag:
+  llm:
+    chat-provider: ${AI_CHAT_PROVIDER:openai}
+    embedding-provider: ${AI_EMBEDDING_PROVIDER:openai}
+    chat-model: ${RAG_CHAT_MODEL:gpt-4o-mini}
+    embedding-model: ${RAG_EMBEDDING_MODEL:text-embedding-3-small}

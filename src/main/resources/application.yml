@@ -1,0 +1,133 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: my-first-rag-project
+
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+  # Multi-provider Spring AI selector (google-genai | openai | ollama)
+  # Use profiles "openai" or "ollama" for quick switching, or override via env vars below.
+  # Mix & match is also supported (e.g. AI_CHAT_PROVIDER=openai AI_EMBEDDING_PROVIDER=ollama).
+  ai:
+    model:
+      chat: ${AI_CHAT_PROVIDER:google-genai}
+      embedding: ${AI_EMBEDDING_PROVIDER:google-genai}
+      audio:
+        speech: none
+        transcription: none
+      image: none
+      moderation: none
+    google:
+      genai:
+        api-key: ${AI_API_KEY:${GEMINI_API_KEY:}}
+        chat:
+          options:
+            model: ${RAG_CHAT_MODEL:gemini-3.5-flash-lite}
+        embedding:
+          api-key: ${AI_API_KEY:${GEMINI_API_KEY:}}
+          text:
+            options:
+              model: ${RAG_EMBEDDING_MODEL:gemini-embedding-001}
+    openai:
+      api-key: ${AI_API_KEY:${OPENAI_API_KEY:}}
+      base-url: ${AI_BASE_URL:${OPENAI_BASE_URL:https://api.openai.com}}
+      chat:
+        options:
+          model: ${RAG_CHAT_MODEL:gpt-4o-mini}
+      embedding:
+        options:
+          model: ${RAG_EMBEDDING_MODEL:text-embedding-3-small}
+    ollama:
+      base-url: ${AI_BASE_URL:${OLLAMA_BASE_URL:http://localhost:11434}}
+      chat:
+        options:
+          model: ${RAG_CHAT_MODEL:llama3.2}
+      embedding:
+        options:
+          model: ${RAG_EMBEDDING_MODEL:nomic-embed-text}
+
+# Type-safe RAG pipeline configuration (mirrors each step of the freeCodeCamp tutorial)
+rag:
+  ingestion:
+    # Matches RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
+    chunk-size: ${RAG_CHUNK_SIZE:500}
+    chunk-overlap: ${RAG_CHUNK_OVERLAP:50}
+    strategy: recursive
+    pages-per-document: 1
+    auto-ingest-sample: ${RAG_AUTO_INGEST_SAMPLE:true}
+    sample-resource: ${RAG_SAMPLE_RESOURCE:classpath:documents/Privacy_and_Security_for_LLM.pdf}
+    allowed-upload-root: ${RAG_ALLOWED_UPLOAD_ROOT:./data/uploads}
+    max-document-bytes: 20971520
+    # Batching & retry settings for large PDFs (Gemini batchEmbedContents limit is 100 items)
+    batch-size: ${RAG_INGEST_BATCH_SIZE:25}
+    batch-delay-ms: ${RAG_INGEST_BATCH_DELAY_MS:1000}
+    max-retries: ${RAG_INGEST_MAX_RETRIES:3}
+  retrieval:
+    # Matches vector_db.as_retriever(search_kwargs={"k": 2})
+    top-k: ${RAG_RETRIEVAL_TOP_K:2}
+    similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.0}
+    query-timeout-seconds: 30
+  vector-store:
+    # "simple" works locally out of the box with JSON file persistence (zero Docker needed).
+    # Switch to "chroma" (or activate profile "chroma") to use ChromaDB like the Python article.
+    provider: ${RAG_VECTOR_STORE_PROVIDER:simple}
+    simple:
+      persist-path: ${RAG_SIMPLE_STORE_PATH:./data/vector-store.json}
+    chroma:
+      base-url: ${RAG_CHROMA_URL:http://localhost:8000}
+      tenant-name: ${RAG_CHROMA_TENANT:default_tenant}
+      database-name: ${RAG_CHROMA_DATABASE:default_database}
+      collection-name: ${RAG_CHROMA_COLLECTION:rag_documents}
+      initialize-schema: true
+  llm:
+    chat-provider: ${AI_CHAT_PROVIDER:google-genai}
+    embedding-provider: ${AI_EMBEDDING_PROVIDER:google-genai}
+    chat-model: ${RAG_CHAT_MODEL:gemini-3.5-flash-lite}
+    embedding-model: ${RAG_EMBEDDING_MODEL:gemini-embedding-001}
+    # Optional: leave unset for Gemini 3.5/3.6 models where deprecated sampling params should be omitted.
+    temperature: null
+  security:
+    allowed-origins:
+      - http://localhost:3000
+      - http://localhost:8080
+      - http://127.0.0.1:8080
+
+# Spring Boot Actuator & Prometheus Observability
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: my-first-rag-project
+    description: Provider-agnostic Spring Boot Java RAG pipeline (Gemini, OpenAI-compatible APIs, Ollama, ChromaDB/SimpleVectorStore)
+    version: 1.0.0
+
+# OpenAPI 3 / Swagger UI
+springdoc:
+  packages-to-scan: com.example.rag.controller
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} [correlationId=%X{correlationId:-none}] - %msg%n"
+  level:
+    root: INFO
+    com.example.rag: DEBUG

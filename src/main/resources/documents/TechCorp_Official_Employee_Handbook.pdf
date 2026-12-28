@@ -1,0 +1,112 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Length 718 >>
+stream
+BT
+/F1 11 Tf
+50 750 Td
+18 TL
+(TechCorp Official Employee Handbook - Page 1) Tj
+T* (1. Working Hours and Hybrid Remote Work Policy) Tj
+T* (Standard core working hours at TechCorp are 9:00 AM to 5:00 PM local time, Monday through Friday.) Tj
+T* (Employees are eligible for a hybrid schedule: three days per week in the office \(Tuesday, Wednesday,) Tj
+T* (and Thursday\) and two days working remotely \(Monday and Friday\). Fully remote roles require) Tj
+T* (written approval from both the department VP and People Operations.) Tj
+T* (Remote employees receive a one-time home office stipend of $1,200 USD upon joining and a) Tj
+T* (monthly internet reimbursement of $75 USD submitted through the Expensify portal.) Tj
+ET
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 3 0 R >>
+endobj
+5 0 obj
+<< /Length 670 >>
+stream
+BT
+/F1 11 Tf
+50 750 Td
+18 TL
+(TechCorp Official Employee Handbook - Page 2) Tj
+T* (2. Paid Time Off \(PTO\) and Leave Policy) Tj
+T* (Full-time TechCorp employees accrue 20 days of Paid Time Off \(PTO\) per calendar year.) Tj
+T* (Up to 5 unused PTO days may roll over to the next calendar year; any remaining balance above) Tj
+T* (5 days expires on December 31 unless prohibited by local law. Employees also receive 10 paid) Tj
+T* (company holidays and 10 paid sick leave days annually.) Tj
+T* (Parental leave provides 16 weeks of 100 percent paid leave for primary caregivers and 8 weeks) Tj
+T* (of paid leave for secondary caregivers following birth or adoption.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 718 >>
+stream
+BT
+/F1 11 Tf
+50 750 Td
+18 TL
+(TechCorp Official Employee Handbook - Page 3) Tj
+T* (3. Learning Budget, Equipment, and Security Rules) Tj
+T* (Every full-time employee receives an annual Learning and Development budget of $2,000 USD) Tj
+T* (for courses, certifications, books, and technical conferences related to their role.) Tj
+T* (All company laptops must have full-disk encryption enabled, automatic screen lock set to) Tj
+T* (5 minutes, and multi-factor authentication \(MFA\) enabled on all corporate accounts.) Tj
+T* (Production credentials and API keys must never be committed to source control or pasted) Tj
+T* (into external public tools. Rotate production secrets every 90 days via the Secrets Manager.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 7 0 R >>
+endobj
+9 0 obj
+<< /Length 604 >>
+stream
+BT
+/F1 11 Tf
+50 750 Td
+18 TL
+(TechCorp Official Employee Handbook - Page 4) Tj
+T* (4. Expenses, Support Contacts, and Code of Conduct) Tj
+T* (Travel meals are reimbursed up to $75 USD per day domestically and $100 USD per day) Tj
+T* (internationally. Receipts are required for any single expense exceeding $25 USD.) Tj
+T* (Expense reports must be submitted within 30 days of incurring the cost.) Tj
+T* (For IT hardware or VPN help, contact the IT Helpdesk via the internal portal or Slack #it-help.) Tj
+T* (For benefits, payroll, or leave questions, reach out to People Operations via #people-ops.) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 1 0 R >> >> /Contents 9 0 R >>
+endobj
+11 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000009 00000 n 
+0000000079 00000 n 
+0000000155 00000 n 
+0000000924 00000 n 
+0000001050 00000 n 
+0000001771 00000 n 
+0000001897 00000 n 
+0000002666 00000 n 
+0000002792 00000 n 
+0000003447 00000 n 
+0000003574 00000 n 
+trailer
+<< /Size 12 /Root 11 0 R >>
+startxref
+3624
+%%EOF

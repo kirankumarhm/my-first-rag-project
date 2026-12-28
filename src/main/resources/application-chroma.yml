@@ -1,0 +1,11 @@
+# Activate with: --spring.profiles.active=chroma
+# Start ChromaDB first with: docker compose up -d
+rag:
+  vector-store:
+    provider: chroma
+    chroma:
+      base-url: ${RAG_CHROMA_URL:http://localhost:8000}
+      tenant-name: ${RAG_CHROMA_TENANT:default_tenant}
+      database-name: ${RAG_CHROMA_DATABASE:default_database}
+      collection-name: ${RAG_CHROMA_COLLECTION:rag_documents}
+      initialize-schema: true

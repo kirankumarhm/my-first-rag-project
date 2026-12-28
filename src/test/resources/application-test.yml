@@ -1,0 +1,27 @@
+spring:
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+  ai:
+    model:
+      chat: none
+      embedding: none
+
+rag:
+  ingestion:
+    auto-ingest-sample: false
+    allowed-upload-root: ./target/test-uploads
+    batch-size: 25
+    batch-delay-ms: 0
+    max-retries: 2
+  vector-store:
+    provider: simple
+    simple:
+      persist-path: ./target/test-vector-store.json
+  llm:
+    chat-provider: test
+    embedding-provider: test
+    chat-model: test-chat-model
+    embedding-model: test-embedding-model
