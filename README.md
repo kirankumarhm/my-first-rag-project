@@ -13,6 +13,12 @@ Works out of the box with **Google Gemini**, **OpenAI**, **any OpenAI-compatible
 2. [RAG & LLM Connectivity](#2-rag--llm-connectivity)
 3. [Python Tutorial → Spring Boot / Java Mapping](#3-python-tutorial--spring-boot--java-mapping)
 4. [Architecture & Package Structure](#4-architecture--package-structure)
+   - [4.1 Detailed Component-Level Flowcharts & Sequence Diagrams](#41-detailed-component-level-flowcharts--sequence-diagrams)
+     - [Startup Lifecycle & Auto-Ingestion](#a-startup-lifecycle--auto-ingestion)
+     - [HTTP Filter, Origin Validation & Exception Handling](#b-http-filter-origin-validation--exception-handling)
+     - [PDF Ingestion Pipeline (`POST /api/v1/documents/ingest`)](#c-pdf-ingestion-pipeline-post-apiv1documentsingest)
+     - [RAG Query Pipeline (`POST /api/v1/rag/ask`)](#d-rag-query-pipeline-post-apiv1ragask)
+     - [Raw Vector Search, Config Info & Health Check](#e-raw-vector-search-config-info--health-check)
 5. [Quick Start & ChromaDB UI](#5-quick-start--chromadb-ui)
 6. [How Multi-Models Are Configured](#6-how-multi-models-are-configured)
 7. [API Usage & Integration With Your Application](#7-api-usage--integration-with-your-application)
@@ -157,6 +163,334 @@ src/main/java/com/example/rag/
 │   ├── impl/        # Concrete implementations with batching, retries, metrics & timeout guards
 │   └── loader/      # DocumentLoader, PdfDocumentLoader (PDFBox + null-metadata & UTF-16 sanitization)
 └── util/            # RagConstants, DocumentFormatUtils, PathSecurityUtils, MemoryGuardUtils
+```
+
+### 4.1 Detailed Component-Level Flowcharts & Sequence Diagrams
+
+The diagrams above show the high-level architecture. Below are the exact class- and method-level flows for every runtime path in this application.
+
+#### A. Startup Lifecycle & Auto-Ingestion
+
+**Flowchart — Spring Boot Startup & Auto-Ingestion Decision Tree**
+
+```mermaid
+flowchart TD
+    Start["RagApplication.main()"] --> Bind["Bind & @Validated RagProperties (rag.*)"]
+    Bind --> VSCheck{"rag.vector-store.provider?"}
+    VSCheck -->|"simple (default)"| SimpleVS["VectorStoreConfig.simpleVectorStore()"]
+    SimpleVS --> FileCheck{"persist-path exists & non-empty?"}
+    FileCheck -->|Yes| LoadFile["SimpleVectorStore.load(file)"]
+    FileCheck -->|No| FreshStore["Create fresh SimpleVectorStore"]
+    VSCheck -->|chroma| ChromaApi["VectorStoreConfig.chromaApi(baseUrl)"]
+    ChromaApi --> ChromaVS["VectorStoreConfig.chromaVectorStore()"]
+
+    LoadFile --> ChatBean["ChatClientConfig.ragChatClient()"]
+    FreshStore --> ChatBean
+    ChromaVS --> ChatBean
+
+    ChatBean --> Runner["SampleHandbookStartupRunner.run()"]
+    Runner --> AutoCheck{"autoIngestSample == true?"}
+    AutoCheck -->|No| SkipDisabled["Log disabled & return"]
+    AutoCheck -->|Yes| DataCheck{"vectorStoreService.hasPersistedData()?"}
+    DataCheck -->|Yes| SkipData["Log already persisted & return"]
+    DataCheck -->|No| CredCheck{"hasRequiredEmbeddingCredentials()?"}
+    CredCheck -->|No| SkipKey["Log WARN missing API key & return"]
+    CredCheck -->|Yes| ResCheck{"sampleResource.exists()?"}
+    ResCheck -->|No| SkipFile["Log WARN missing file & return"]
+    ResCheck -->|Yes| NameCheck{"filename non-blank?"}
+    NameCheck -->|No| SkipName["Log WARN missing filename & return"]
+    NameCheck -->|Yes| Ingest["DocumentIngestionService.ingestResource()"]
+    Ingest -->|Success| Done["Log pages, chunks & provider"]
+    Ingest -->|RuntimeException| WarnContinue["Log WARN + stack trace (app keeps running)"]
+```
+
+**Sequence Diagram — Startup Bean Wiring & Conditional Auto-Ingestion**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Main as "RagApplication"
+    participant Props as "RagProperties"
+    participant VSCfg as "VectorStoreConfig"
+    participant ChatCfg as "ChatClientConfig"
+    participant Runner as "SampleHandbookStartupRunner"
+    participant Env as "Spring Environment"
+    participant VSSvc as "VectorStoreServiceImpl"
+    participant IngSvc as "DocumentIngestionServiceImpl"
+
+    Main->>Props: Scan & validate @ConfigurationProperties(prefix="rag")
+    Main->>VSCfg: Create VectorStore bean (SIMPLE or CHROMA)
+    VSCfg->>VSCfg: Load ./data/vector-store.json (SIMPLE) or build ChromaApi (CHROMA)
+    Main->>ChatCfg: Create ChatClient with DEFAULT_SYSTEM_PROMPT
+    Note over ChatCfg: Omits temperature unless rag.llm.temperature is set
+    Main->>Runner: Invoke ApplicationRunner.run(args)
+    Runner->>Props: Check ingestion.autoIngestSample()
+    Runner->>VSSvc: hasPersistedData()
+    VSSvc-->>Runner: false (empty store or CHROMA mode)
+    Runner->>Env: Check API key for embeddingProvider (ollama/test skip check)
+    Env-->>Runner: key present
+    Runner->>IngSvc: ingestResource(sampleResource, sourceName)
+    IngSvc-->>Runner: IngestionResult (or RuntimeException caught & warned)
+```
+
+---
+
+#### B. HTTP Filter, Origin Validation & Exception Handling
+
+**Flowchart — Every Incoming Request Through `CorrelationIdFilter` & `GlobalExceptionHandler`**
+
+```mermaid
+flowchart TD
+    Req["Incoming HTTP Request"] --> Filter["CorrelationIdFilter.doFilterInternal()"]
+    Filter --> CID["Read X-Correlation-ID (<= 64 chars) or generate UUID"]
+    CID --> MDCSet["MDC.put(correlationId) & set response header"]
+    MDCSet --> OriginCheck{"URI starts with /api/v1 AND Origin header present?"}
+    OriginCheck -->|Yes| AllowedCheck{"Origin in rag.security.allowed-origins?"}
+    AllowedCheck -->|No| Reject403["Write RFC 7807 403 ORIGIN_NOT_ALLOWED JSON"]
+    Reject403 --> ClearMDC["finally: MDC.clear()"]
+    AllowedCheck -->|Yes| Dispatch["filterChain.doFilter() -> DispatcherServlet"]
+    OriginCheck -->|No| Dispatch
+
+    Dispatch --> Valid{"Route matched & @Valid passes?"}
+    Valid -->|Yes| Ctrl["Controller -> Service -> 200 OK JSON"]
+    Ctrl --> ClearMDC
+
+    Valid -->|No / Exception| Advice["GlobalExceptionHandler (@RestControllerAdvice)"]
+    Advice --> ExType{"Exception type?"}
+    ExType -->|"RagException subclass"| DomResp["400/404/409/422/502/504 Problem Details"]
+    ExType -->|"MethodArgumentNotValidException"| Val400["400 VALIDATION_FAILED + fieldErrors[]"]
+    ExType -->|"ConstraintViolationException"| Param400["400 VALIDATION_FAILED + param errors[]"]
+    ExType -->|"HttpMessageNotReadableException"| Json400["400 VALIDATION_FAILED (invalid JSON)"]
+    ExType -->|"MaxUploadSizeExceededException"| Size413["413 VALIDATION_FAILED (file too large)"]
+    ExType -->|"NoResourceFoundException"| Nf404["404 RESOURCE_NOT_FOUND (DEBUG log)"]
+    ExType -->|"Any other Exception"| Err500["500 INTERNAL_SERVER_ERROR + correlationId"]
+
+    DomResp --> ClearMDC
+    Val400 --> ClearMDC
+    Param400 --> ClearMDC
+    Json400 --> ClearMDC
+    Size413 --> ClearMDC
+    Nf404 --> ClearMDC
+    Err500 --> ClearMDC
+```
+
+---
+
+#### C. PDF Ingestion Pipeline (`POST /api/v1/documents/ingest`)
+
+**Flowchart — File Validation, PDF Loading, Chunking & Batched Vector Upsert**
+
+```mermaid
+flowchart TD
+    Upload["MultipartFile 'file'"] --> EmptyCheck{"file null or empty?"}
+    EmptyCheck -->|Yes| Throw400a["ValidationException (400)"]
+    EmptyCheck -->|No| SizeCheck{"size > maxDocumentBytes (20MB)?"}
+    SizeCheck -->|Yes| Throw400b["ValidationException (400)"]
+    SizeCheck -->|No| Sanitize["PathSecurityUtils.sanitizeFilename()"]
+    Sanitize --> ExtCheck["PathSecurityUtils.requirePdfExtension(.pdf)"]
+    ExtCheck --> Resolve["PathSecurityUtils.resolveInsideRoot(allowedUploadRoot, uuid_file)"]
+    Resolve --> Stage["Files.copy() to temp staged PDF"]
+    Stage --> Heap["MemoryGuardUtils.ensureSufficientHeap() (>= 5% free)"]
+    Heap --> Load["PdfDocumentLoader.load() via PagePdfDocumentReader"]
+    Load --> Clean["DocumentFormatUtils.sanitizeJsonText() + drop null metadata + normalize spaces"]
+    Clean --> Factory["TextChunkerFactory.getChunker(strategy)"]
+    Factory --> Split{"RECURSIVE or TOKEN?"}
+    Split -->|RECURSIVE| Rec["RecursiveCharacterChunker (\\n\\n, \\n, '. ', ' ', char) + surrogate-safe slices"]
+    Split -->|TOKEN| Tok["TokenTextChunker (Spring AI TokenTextSplitter)"]
+    Rec --> Enrich["Attach document_id & embedding_model metadata"]
+    Tok --> Enrich
+    Enrich --> BatchLoop["Loop batches of batchSize (default 25)"]
+    BatchLoop --> AddTry["vectorStore.add(batch)"]
+    AddTry -->|Success| Persist{"vectorStore instanceof SimpleVectorStore?"}
+    Persist -->|Yes| SaveJson["SimpleVectorStore.save(persistPath)"]
+    Persist -->|No| LogProg["Log Stored batch X/Y"]
+    SaveJson --> LogProg
+    LogProg --> More{"More batches?"}
+    More -->|Yes| Sleep["Thread.sleep(batchDelayMs)"] --> BatchLoop
+    More -->|No| Metrics["Record counters, timer & return IngestionResponse"]
+    AddTry -->|NonTransientAiException or non-429 4xx| FailFast["Throw IntegrationException (502) immediately"]
+    AddTry -->|429 or transient error| RetryCheck{"attempt < maxRetries?"}
+    RetryCheck -->|Yes| Backoff["Sleep 2s -> 4s -> 8s & retry batch"] --> AddTry
+    RetryCheck -->|No| FailMax["Throw IntegrationException (502)"]
+    Metrics --> Cleanup["finally: Files.deleteIfExists(stagedFile) & MDC.remove(documentName)"]
+```
+
+**Sequence Diagram — Component Calls During `POST /api/v1/documents/ingest`**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as "Client"
+    participant Filter as "CorrelationIdFilter"
+    participant Ctrl as "DocumentIngestionController"
+    participant IngSvc as "DocumentIngestionServiceImpl"
+    participant Sec as "PathSecurityUtils"
+    participant Mem as "MemoryGuardUtils"
+    participant Loader as "PdfDocumentLoader"
+    participant Fmt as "DocumentFormatUtils"
+    participant Fact as "TextChunkerFactory"
+    participant Chunk as "RecursiveCharacterChunker"
+    participant VSSvc as "VectorStoreServiceImpl"
+    participant VS as "VectorStore (Simple / Chroma)"
+    participant Embed as "EmbeddingModel"
+    participant Metrics as "MeterRegistry"
+
+    Client->>Filter: POST /api/v1/documents/ingest (multipart PDF)
+    Filter->>Filter: Set MDC correlationId & validate Origin
+    Filter->>Ctrl: ingest(MultipartFile)
+    Ctrl->>IngSvc: ingestUpload(file)
+    IngSvc->>Sec: sanitizeFilename() + requirePdfExtension() + resolveInsideRoot()
+    Sec-->>IngSvc: canonical staged Path
+    IngSvc->>IngSvc: Files.copy(stream, stagedPath)
+    IngSvc->>IngSvc: ingestResource(FileSystemResource, sanitizedFilename)
+    IngSvc->>Mem: ensureSufficientHeap()
+    IngSvc->>Loader: load(resource, sanitizedSource)
+    Loader->>Loader: PagePdfDocumentReader.get()
+    Loader->>Fmt: sanitizeJsonText(rawText)
+    Fmt-->>Loader: UTF-8/JSON-safe text
+    Loader-->>IngSvc: Document[] (pages, null metadata stripped)
+    IngSvc->>Fact: getChunker(strategy)
+    Fact-->>IngSvc: RecursiveCharacterChunker
+    IngSvc->>Chunk: chunk(pages, chunkSize, chunkOverlap)
+    Chunk->>Fmt: sanitizeJsonText(slice)
+    Chunk-->>IngSvc: Document[] (overlapping chunks + metadata)
+    IngSvc->>IngSvc: Enrich document_id & embedding_model
+    IngSvc->>VSSvc: addDocuments(enrichedChunks)
+    loop For each batch (size = batchSize)
+        VSSvc->>VS: add(batch)
+        VS->>Embed: embed(batch texts)
+        Embed-->>VS: float[] embeddings
+        VS-->>VSSvc: batch stored (or retry on 429/transient)
+        opt SimpleVectorStore
+            VSSvc->>VS: save(persistPath)
+        end
+    end
+    VSSvc-->>IngSvc: void
+    IngSvc->>Metrics: increment documents & chunks, record duration
+    IngSvc->>IngSvc: finally delete staged PDF & MDC.remove(documentName)
+    IngSvc-->>Ctrl: IngestionResult
+    Ctrl-->>Filter: 200 OK IngestionResponse
+    Filter-->>Client: Response + X-Correlation-ID
+```
+
+---
+
+#### D. RAG Query Pipeline (`POST /api/v1/rag/ask`)
+
+**Flowchart — Retrieve, Format, Timeout-Guarded LLM Call & Citation Mapping**
+
+```mermaid
+flowchart TD
+    Req["POST /api/v1/rag/ask (@Valid AskRequest)"] --> TopK["Resolve topK = request.topK ?? rag.retrieval.top-k"]
+    TopK --> Search["VectorStoreServiceImpl.similaritySearch(question, topK)"]
+    Search --> EmbedQ["EmbeddingModel embeds question -> query vector"]
+    EmbedQ --> VDBQuery["VectorStore returns top-K Document[] + scores"]
+    VDBQuery --> EmptyCheck{"retrievedDocs.isEmpty()?"}
+    EmptyCheck -->|Yes| IncEmpty["Increment rag.retrieval.empty counter"]
+    EmptyCheck -->|No| Format["DocumentFormatUtils.formatDocs(retrievedDocs)"]
+    IncEmpty --> Format
+    Format --> Async["CompletableFuture.supplyAsync -> ragChatClient.prompt().user(context, question).call().content()"]
+    Async --> Wait{"future.get(queryTimeoutSeconds)"}
+    Wait -->|Completed| BlankCheck{"answer null or blank?"}
+    BlankCheck -->|Yes| Fallback["Default: 'I don't know based on the provided context.'"]
+    BlankCheck -->|No| TrimAns["answer.trim()"]
+    Wait -->|TimeoutException| Ex504["future.cancel(true) -> ServiceTimeoutException (504)"]
+    Wait -->|InterruptedException| ExInt["Restore interrupt -> IntegrationException (502)"]
+    Wait -->|ExecutionException| Ex502["Wrap root cause -> IntegrationException (502)"]
+    Fallback --> MapSrc["Map Document[] -> SourceChunkResponse[]"]
+    TrimAns --> MapSrc
+    MapSrc --> Metrics["Increment rag.query.requests & record rag.query.duration"]
+    Metrics --> Resp["Return 200 AskResponse (question, answer, sources, chatModel, provider, latencyMs)"]
+```
+
+**Sequence Diagram — Component Calls During `POST /api/v1/rag/ask`**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as "Client"
+    participant Filter as "CorrelationIdFilter"
+    participant Ctrl as "RagController"
+    participant RagSvc as "RagServiceImpl"
+    participant VSSvc as "VectorStoreServiceImpl"
+    participant VS as "VectorStore (Simple / Chroma)"
+    participant Embed as "EmbeddingModel"
+    participant Fmt as "DocumentFormatUtils"
+    participant Chat as "ChatClient (ragChatClient)"
+    participant LLM as "ChatModel (Gemini / OpenAI / Ollama)"
+    participant Metrics as "MeterRegistry"
+
+    Client->>Filter: POST /api/v1/rag/ask {"question", "topK"}
+    Filter->>Filter: Set MDC correlationId & validate Origin
+    Filter->>Ctrl: ask(@Valid AskRequest)
+    Ctrl->>RagSvc: ask(request)
+    RagSvc->>VSSvc: similaritySearch(question, topK)
+    VSSvc->>VS: similaritySearch(SearchRequest)
+    VS->>Embed: embed(question)
+    Embed-->>VS: query vector
+    VS-->>VSSvc: Document[] (top-K + scores)
+    VSSvc-->>RagSvc: retrievedDocs
+    opt retrievedDocs is empty
+        RagSvc->>Metrics: increment rag.retrieval.empty
+    end
+    RagSvc->>Fmt: formatDocs(retrievedDocs)
+    Fmt-->>RagSvc: joined context (or EMPTY_CONTEXT_FALLBACK)
+    RagSvc->>Chat: CompletableFuture.supplyAsync -> prompt().user(context, question).call().content()
+    Chat->>LLM: System prompt + formatted context + user question
+    LLM-->>Chat: generated answer
+    Chat-->>RagSvc: answer (within queryTimeoutSeconds)
+    RagSvc->>Metrics: increment rag.query.requests & record rag.query.duration
+    RagSvc->>Fmt: extractSource() & extractIntMetadata() per chunk
+    RagSvc-->>Ctrl: AskResponse (with SourceChunkResponse[])
+    Ctrl-->>Filter: 200 OK JSON
+    Filter-->>Client: Response + X-Correlation-ID
+```
+
+---
+
+#### E. Raw Vector Search, Config Info & Health Check
+
+**Sequence Diagram — `GET /documents/search`, `GET /rag/info` & `GET /actuator/health`**
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as "Client / Prometheus / K8s Probe"
+    participant DocCtrl as "DocumentIngestionController"
+    participant RagCtrl as "RagController"
+    participant VSSvc as "VectorStoreServiceImpl"
+    participant RagSvc as "RagServiceImpl"
+    participant Props as "RagProperties"
+    participant Health as "VectorStoreHealthIndicator"
+    participant VS as "VectorStore (Simple / Chroma)"
+
+    Note over Client,VS: Raw Semantic Search (no LLM call)
+    Client->>DocCtrl: GET /api/v1/documents/search?q=...&topK=2
+    DocCtrl->>VSSvc: search(query, effectiveTopK)
+    VSSvc->>VS: similaritySearch(SearchRequest)
+    VS-->>VSSvc: Document[] + scores
+    VSSvc-->>DocCtrl: RetrievedChunk[]
+    DocCtrl-->>Client: 200 OK SearchResponse
+
+    Note over Client,Props: Active Non-Sensitive Pipeline Config
+    Client->>RagCtrl: GET /api/v1/rag/info
+    RagCtrl->>RagSvc: getConfiguration()
+    RagSvc->>Props: Read providers, models, chunkSize, chunkOverlap, topK, threshold
+    Props-->>RagSvc: config values
+    RagSvc-->>RagCtrl: RagConfigResponse
+    RagCtrl-->>Client: 200 OK RagConfigResponse
+
+    Note over Client,VS: Actuator Health Probe
+    Client->>Health: GET /actuator/health
+    Health->>Props: Check vectorStore.provider()
+    alt vectorStore == null
+        Health-->>Client: DOWN (provider)
+    else SIMPLE
+        Health->>Health: Check Files.exists(persistPath)
+        Health-->>Client: UP (provider, persistPath, persistedFileExists)
+    else CHROMA
+        Health-->>Client: UP (provider, baseUrl, collection)
+    end
 ```
 
 ---
